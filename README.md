@@ -6,9 +6,6 @@ menampilkan status shard, ringkasan agregasi lintas shard, daftar pasien hasil
 scatter-gather, dan form pembuatan janji temu dengan transaksi Saga lintas
 shard.
 
-> Catatan: ini starter project. Semua angka hasil pengujian (benchmark,
-> kegagalan node) harus diambil dari hasil jalan di laptop sendiri, bukan
-> disalin dari mana pun. Tabel hasil di `results/TEMPLATE.md` sengaja kosong.
 
 ## Cara menjalankan di WSL
 
@@ -244,3 +241,26 @@ CPU yang sama), dan apa manfaat sharding selain kecepatan mentah
   antar-PostgreSQL.
 - ID janji temu (`appointments.id`) unik per shard, bukan global.
 - Kredensial database di file compose hanya untuk latihan lokal.
+
+
+## Identitas
+
+- Nama: Abyzar Ghifari
+- NIM: 2330511011
+- Kelas: 7A
+- Mata kuliah: Komputasi Paralel dan Terdistribusi
+- Dosen pengampu: Asril Adi Sunarto, S.T., M.Kom.
+
+## Ringkasan hasil pengujian
+
+Seed 3.000 pasien tersebar rata 1.000 pasien per shard pada konfigurasi 3 shard. Query satu shard pasien 7 terbaca dari shard2, scatter-gather dan agregasi lintas shard menghasilkan total 3.000 pasien, 6.000 janji temu, dan pendapatan Rp1.020.000.000. Transaksi Saga lintas shard berhasil (janji temu BOOKED) dan kompensasinya terbukti saat langkah reservasi digagalkan (janji temu CANCELLED). Saat shard2 dimatikan, status menjadi degraded 2/3, query pasien milik shard2 ditolak HTTP 503, sedangkan scatter-gather, agregasi parsial, dan katalog obat replika tetap tersedia.
+
+Benchmark autocannon `-c 20 -d 15` (requests/sec, latensi rata-rata ms, p99 ms):
+
+| Konfigurasi | GET /patients/7 | GET /patients | GET /medicines |
+| --- | --- | --- | --- |
+| 3 shard | 1950.14, 9.75, 25 | 531.47, 37.08, 73 | 1877.2, 10.15, 18 |
+| 2 shard | 2403.94, 7.82, 19 | 762.74, 25.7, 39 | 2039.74, 9.3, 16 |
+| 1 shard | 2446, 7.68, 16 | 1024.2, 19.01, 30 | 2075.54, 9.14, 16 |
+
+Di satu laptop, konfigurasi 1 shard tercepat karena semua shard berbagi CPU yang sama dan scatter-gather menambah biaya koordinasi. Manfaat sharding pada sistem ini adalah pembagian data, isolasi kegagalan, dan kesiapan scale-out ke mesin terpisah. Output mentah benchmark ada di folder `results/`.
