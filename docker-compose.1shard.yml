@@ -1,0 +1,39 @@
+# Konfigurasi pembanding benchmark: 1 shard saja.
+# Semua data masuk ke shard1. Jalankan seed ulang setelah pindah konfigurasi.
+name: distributed-clinic
+
+services:
+  shard1:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: clinic
+      POSTGRES_PASSWORD: clinicpass
+      POSTGRES_DB: clinicdb
+    ports:
+      - "5541:5432"
+    volumes:
+      - shard1_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clinic -d clinicdb"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    environment:
+      PORT: "3000"
+      SHARD_COUNT: "1"
+      DB_HOST_1: shard1
+      DB_USER: clinic
+      DB_PASSWORD: clinicpass
+      DB_NAME: clinicdb
+    ports:
+      - "3000:3000"
+    depends_on:
+      shard1:
+        condition: service_healthy
+
+volumes:
+  shard1_data:

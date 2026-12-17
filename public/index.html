@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Klinik Terdistribusi - Dashboard</title>
+<style>
+  body { font-family: system-ui, Arial, sans-serif; margin: 0; background: #f4f7f9; color: #1c2b33; }
+  header { background: #0f766e; color: #fff; padding: 20px 28px; }
+  header h1 { margin: 0 0 4px; font-size: 24px; }
+  header p { margin: 0; opacity: 0.9; }
+  main { max-width: 1080px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .card, section { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+  .card .angka { font-size: 28px; font-weight: 700; color: #0f766e; }
+  .card .label { color: #5b6b73; font-size: 14px; }
+  h2 { margin-top: 0; font-size: 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e5ecef; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; margin-right: 6px; }
+  .up { background: #d9f2e3; color: #166534; }
+  .down { background: #fde2e2; color: #991b1b; }
+  .peringatan { background: #fff7db; border: 1px solid #e8d27a; border-radius: 8px; padding: 10px 14px; display: none; }
+  label { display: block; font-size: 14px; margin-bottom: 8px; }
+  input { width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #cbd5db; border-radius: 6px; box-sizing: border-box; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  button { background: #0f766e; color: #fff; border: 0; border-radius: 6px; padding: 10px 18px; cursor: pointer; font-size: 15px; }
+  button.sekunder { background: #e2e8f0; color: #1c2b33; }
+  pre { background: #10222b; color: #d7f0e8; padding: 14px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sistem Informasi Klinik Terdistribusi</h1>
+  <p>Data pasien tersebar di beberapa shard PostgreSQL, data referensi tereplikasi.</p>
+</header>
+<main>
+  <section>
+    <h2>Status Shard</h2>
+    <div id="status-shard">Memuat...</div>
+  </section>
+
+  <div class="peringatan" id="peringatan"></div>
+
+  <div class="cards">
+    <div class="card"><div class="angka" id="total-pasien">-</div><div class="label">Total pasien (semua shard)</div></div>
+    <div class="card"><div class="angka" id="total-janji">-</div><div class="label">Janji temu BOOKED</div></div>
+    <div class="card"><div class="angka" id="total-rekam">-</div><div class="label">Rekam medis</div></div>
+    <div class="card"><div class="angka" id="total-pendapatan">-</div><div class="label">Pendapatan (Rp)</div></div>
+  </div>
+
+  <section>
+    <h2>Daftar Pasien (scatter-gather dari semua shard)</h2>
+    <table>
+      <thead><tr><th>ID</th><th>Nama</th><th>Kota</th><th>Shard</th></tr></thead>
+      <tbody id="tabel-pasien"><tr><td colspan="4">Memuat...</td></tr></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Buat Janji Temu (Saga lintas shard)</h2>
+    <p>Contoh lintas shard pada konfigurasi 3 shard: pasien 7 ada di shard2, obat 2 stoknya di shard3.</p>
+    <div class="form-grid">
+      <label>ID Pasien<input id="in-pasien" type="number" value="7"></label>
+      <label>ID Dokter<input id="in-dokter" type="number" value="1"></label>
+      <label>ID Klinik<input id="in-klinik" type="number" value="1"></label>
+      <label>ID Obat<input id="in-obat" type="number" value="2"></label>
+      <label>Jumlah Obat<input id="in-jumlah" type="number" value="1"></label>
+    </div>
+    <p>
+      <button onclick="buatJanji(false)">Buat Janji Temu</button>
+      <button class="sekunder" onclick="buatJanji(true)">Uji Gagal (forceFail)</button>
+      <button class="sekunder" onclick="muatSemua()">Muat Ulang Data</button>
+    </p>
+    <pre id="hasil-saga">Hasil Saga akan tampil di sini.</pre>
+  </section>
+</main>
+<script>
+async function ambilJson(url, opsi) {
+  const respons = await fetch(url, opsi);
+  return { status: respons.status, data: await respons.json() };
+}
+
+async function muatSemua() {
+  const health = (await ambilJson('/health')).data;
+  document.getElementById('status-shard').innerHTML = health.shards
+    .map((s) => '<span class="badge ' + s.status + '">' + s.name + ': ' + s.status + '</span>')
+    .join('') + '<p>Status keseluruhan: <b>' + health.status + '</b> (' + health.shardsUp + '/' + health.shardCount + ' shard hidup)</p>';
+
+  const stats = (await ambilJson('/stats/summary')).data;
+  document.getElementById('total-pasien').textContent = stats.total.patients.toLocaleString('id-ID');
+  document.getElementById('total-janji').textContent = stats.total.bookedAppointments.toLocaleString('id-ID');
+  document.getElementById('total-rekam').textContent = stats.total.medicalRecords.toLocaleString('id-ID');
+  document.getElementById('total-pendapatan').textContent = stats.total.revenue.toLocaleString('id-ID');
+
+  const daftar = (await ambilJson('/patients?limit=20')).data;
+  document.getElementById('tabel-pasien').innerHTML = daftar.patients
+    .map((p) => '<tr><td>' + p.id + '</td><td>' + p.name + '</td><td>' + p.city + '</td><td>' + p.shard + '</td></tr>')
+    .join('');
+
+  const peringatan = document.getElementById('peringatan');
+  const pesan = stats.warning || daftar.warning;
+  peringatan.style.display = pesan ? 'block' : 'none';
+  peringatan.textContent = pesan || '';
+}
+
+async function buatJanji(forceFail) {
+  const body = {
+    patient_id: Number(document.getElementById('in-pasien').value),
+    doctor_id: Number(document.getElementById('in-dokter').value),
+    clinic_id: Number(document.getElementById('in-klinik').value),
+    medicine_id: Number(document.getElementById('in-obat').value),
+    quantity: Number(document.getElementById('in-jumlah').value),
+    forceFail: forceFail,
+  };
+  const hasil = await ambilJson('/appointments/book', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  document.getElementById('hasil-saga').textContent =
+    'HTTP ' + hasil.status + '\n' + JSON.stringify(hasil.data, null, 2);
+  muatSemua();
+}
+
+muatSemua();
+</script>
+</body>
+</html>

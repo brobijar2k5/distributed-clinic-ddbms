@@ -1,0 +1,6 @@
+=== GET /patients/7 ===
+
+=== GET /patients ===
+
+=== GET /medicines ===
+
